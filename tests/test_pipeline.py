@@ -1,52 +1,122 @@
-"""Offline tests: real feed parsing, SQLite and LLM-reply handling; only HTTP is faked."""
+"""Offline tests through the CLI commands: real parsing, SQLite and LLM-reply handling; only HTTP
+is faked."""
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 
 import httpx
 import pytest
 
-from spnews.config import Topic
-from spnews.digest import digest_topic
-from spnews.feeds import canonicalize_url, parse_feed
-from spnews.llm import ChatClient
-from spnews.store import Store
-
-TOPIC = Topic(key="f1", name="F1", criteria="留重要的", feeds=["https://example.com/rss"], max_events=5)
+from newsdesk import cli
+from newsdesk.config import Settings, load_topics
+from newsdesk.feeds import canonicalize_url, fetch_topics, parse_feed
+from newsdesk.llm import ChatClient
+from newsdesk.store import Store
 
 RSS = b"""<rss version="2.0"><channel><title>Example</title>
 <item><title>Boss &amp;amp; team split</title><link>https://example.com/a?utm_source=rss&amp;id=1</link>
   <description>&lt;p&gt;He &lt;b&gt;left&lt;/b&gt;.&lt;/p&gt;</description><pubDate>Mon, 28 Dec 2026 10:00:00 GMT</pubDate></item>
+<item><title>Via aggregator</title><link>https://news.google.com/rss/articles/X</link>
+  <source url="https://bbc.com">BBC</source><pubDate>Mon, 28 Dec 2026 10:00:00 GMT</pubDate></item>
 <item><title>Old</title><link>https://example.com/old</link><pubDate>Mon, 30 Nov 2026 10:00:00 GMT</pubDate></item>
 <item><title>Clip</title><link>https://example.com/watch/video/1</link><pubDate>Mon, 28 Dec 2026 10:00:00 GMT</pubDate></item>
 <item><title>Broken</title><link>https://www.bbc.co.ukundefined</link></item>
 </channel></rss>"""
 
+TOPICS = """
+[[topic]]
+key = "f1"
+name = "F1"
+enabled = true
+criteria = "留重要的"
+feeds = ["https://a.test/rss", "https://b.test/rss"]
+[[topic]]
+key = "paused"
+name = "暂停的"
+enabled = false
+criteria = "留重要的"
+feeds = ["https://paused.test/rss"]
+"""
 
-def article(url: str, title: str) -> dict:
-    return {"url": url, "source": "S", "title": title, "summary": "", "published_at": None}
 
+class World:
+    """Fake feeds and LLM around the real commands."""
 
-def llm_replying(*replies: dict) -> tuple[ChatClient, list[dict]]:
-    requests, queue = [], list(replies)
+    def __init__(self, home, monkeypatch):
+        (home / "topics.toml").write_text(TOPICS, encoding="utf-8")
+        self.settings = Settings(_env_file=None, llm_api_key="k", llm_base_url="https://llm.test")
+        self.topics = load_topics(home)
+        self.store = Store(home / "news.db")
+        self.items: dict[str, list[tuple[str, str]]] = {}  # host -> [(path, title)]
+        self.replies: list[dict] = []
+        self.prompts: list[str] = []
+        self.fetched: list[str] = []
+        transport = httpx.MockTransport(self.handle)
+        monkeypatch.setattr(cli, "_client", lambda s: ChatClient(s.llm_base_url, "m", "k", transport))
+        monkeypatch.setattr(cli, "fetch_topics", lambda t, h: fetch_topics(t, h, transport))
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(json.loads(request.content))
-        content = json.dumps(queue.pop(0))
-        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        host = request.url.host
+        if host == "llm.test":
+            self.prompts.append(json.loads(request.content)["messages"][-1]["content"])
+            content = json.dumps(self.replies.pop(0))
+            return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+        self.fetched.append(host)
+        if host not in self.items:
+            return httpx.Response(502)
+        date = format_datetime(datetime.now(UTC))
+        items = "".join(
+            f"<item><title>{title}</title><link>https://{host}/{path}</link>"
+            f"<pubDate>{date}</pubDate></item>"
+            for path, title in self.items[host]
+        )
+        return httpx.Response(
+            200, text=f"<rss version='2.0'><channel><title>{host}</title>{items}</channel></rss>"
+        )
 
-    return ChatClient("https://llm.test", "m", "k", httpx.MockTransport(handler)), requests
+    async def brief(self, *replies: dict, since=timedelta(hours=48)) -> dict:
+        self.replies = list(replies)
+        report, _ = await cli.cmd_brief(
+            self.settings, self.store, cli._enabled(self.topics, []), since
+        )
+        assert self.replies == []
+        [topic] = report["topics"]
+        return topic
 
+    async def fetch(self, *replies: dict) -> bool:
+        self.replies = list(replies)
+        ok = await cli.cmd_fetch(self.settings, self.store, cli._enabled(self.topics, []))
+        assert self.replies == []
+        return ok
 
-def event(title: str, *articles: int) -> dict:
-    return {"title": title, "facts": "事实", "importance": "medium", "articles": list(articles)}
+    def age(self, table: str, column: str, hours: int) -> None:
+        stamp = (datetime.now(UTC) - timedelta(hours=hours)).isoformat(timespec="seconds")
+        with self.store.db:
+            self.store.db.execute(f"UPDATE {table} SET {column} = ?", (stamp,))
 
 
 @pytest.fixture
-def store(tmp_path):
-    s = Store(tmp_path / "news.db")
-    yield s
-    s.close()
+def world(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    yield w
+    w.store.close()
+
+
+def grouped(*events: dict) -> dict:
+    return {"events": list(events)}
+
+
+def event(title: str, *articles: int, importance="medium", keep=True) -> dict:
+    return {
+        "title": title, "facts": "事实", "importance": importance, "keep": keep,
+        "articles": list(articles),
+    }
+
+
+def related(*links: tuple) -> dict:
+    keys = ("event", "kind", "target", "importance")
+    return {"links": [dict(zip(keys, (*link, None, None), strict=False)) for link in links]}
 
 
 def test_canonicalize_url():
@@ -56,42 +126,134 @@ def test_canonicalize_url():
 
 
 def test_parse_feed_keeps_only_recent_valid_articles():
-    rows = parse_feed(RSS, "https://example.com/rss", datetime(2026, 12, 27, tzinfo=UTC))
+    rows, stats = parse_feed(RSS, "https://example.com/rss", datetime(2026, 12, 27, tzinfo=UTC))
     assert [(r["url"], r["title"], r["summary"], r["source"]) for r in rows] == [
-        ("https://example.com/a?id=1", "Boss & team split", "He left .", "Example")
+        ("https://example.com/a?id=1", "Boss & team split", "He left .", "Example"),
+        ("https://news.google.com/rss/articles/X", "Via aggregator", "", "BBC"),
     ]
+    assert stats == {"entries": 5, "span_hours": 672.0}
 
 
-async def test_events_link_back_through_history(store):
-    days = [date(2026, 12, 26), date(2026, 12, 27), date(2026, 12, 28)]
-    for n, day in enumerate(days, start=1):
-        assert store.add_articles("f1", [article(f"https://e.com/{n}", f"t{n}")]) == 1
-        replies = [{"events": [event(f"事件{n}", 0)]}]
-        if n > 1:
-            replies.append({"links": [{"event": 0, "parent_id": n - 1}]})
-        llm, _ = llm_replying(*replies)
-        await digest_topic(store, llm, TOPIC, day, history_days=14)
-
-    [latest] = store.events_on("f1", days[-1])
-    assert [h["title"] for h in latest["history"]] == ["事件2", "事件1"]
-    assert latest["links"][0]["url"] == "https://e.com/3"
-    # The same article arriving again is neither new nor pending.
-    assert store.add_articles("f1", [article("https://e.com/3", "t3")]) == 0
-    assert store.pending("f1") == []
+def test_web_page_is_not_an_empty_feed():
+    with pytest.raises(ValueError, match="RSS"):
+        parse_feed(b"<html><body>Log in</body></html>", "https://e.com", datetime.now(UTC))
 
 
-async def test_invalid_reply_is_retried_with_the_error(store):
-    store.add_articles("f1", [article("https://e.com/1", "t1")])
-    llm, requests = llm_replying({"events": [event("错误事件", 7)]}, {"events": [event("正确事件", 0)]})
-    await digest_topic(store, llm, TOPIC, date(2026, 12, 28), history_days=14)
-    assert "不存在的编号" in requests[1]["messages"][-1]["content"]
-    assert [e["title"] for e in store.events_on("f1", date(2026, 12, 28))] == ["正确事件"]
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("enabled = true\n", "", "enabled"),
+        ('name = "F1"', 'name = "F1"\nmax_events = 3', "max_events"),
+        ('key = "paused"', 'key = "f1"', "重复"),
+        ('name = "F1"', "name = F1", "topics.toml"),
+    ],
+)
+def test_bad_topics_file_is_rejected(tmp_path, old, new, message):
+    (tmp_path / "topics.toml").write_text(TOPICS.replace(old, new), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        load_topics(tmp_path)
 
 
-async def test_failed_digest_leaves_articles_pending(store):
-    store.add_articles("f1", [article("https://e.com/1", "t1")])
-    llm, _ = llm_replying({"events": [event("错误事件", 7)]}, {"events": [event("错误事件", 7)]})
-    with pytest.raises(RuntimeError):
-        await digest_topic(store, llm, TOPIC, date(2026, 12, 28), history_days=14)
-    assert len(store.pending("f1")) == 1
-    assert store.events_on("f1", date(2026, 12, 28)) == []
+async def test_brief_then_pick_reports_each_event_once(world):
+    world.items = {"a.test": [("1", "one"), ("2", "two")]}
+    topic = await world.brief(grouped(event("事件甲", 0), event("事件乙", 1, importance="high")))
+    assert [e["title"] for e in topic["events"]] == ["事件乙", "事件甲"]
+    assert "links" not in topic["events"][0]
+    assert [f["url"] for f in topic["failed_feeds"]] == ["https://b.test/rss"]
+    assert "paused.test" not in world.fetched
+
+    chosen = topic["events"][0]["id"]
+    [picked] = world.store.pick([chosen], datetime.now(UTC))
+    assert picked["links"][0]["url"].startswith("https://a.test/")
+    assert picked["last_reported_at"] is None
+    # No new articles: no LLM call, and the event left over is still offered.
+    assert [e["title"] for e in (await world.brief())["events"]] == ["事件甲"]
+    [again] = world.store.pick([chosen], datetime.now(UTC))
+    assert again["last_reported_at"] is not None
+
+
+async def test_unknown_id_marks_nothing(world):
+    world.items = {"a.test": [("1", "one")]}
+    [e] = (await world.brief(grouped(event("事件甲", 0))))["events"]
+    with pytest.raises(ValueError, match="999"):
+        world.store.pick([e["id"], 999], datetime.now(UTC))
+    assert len((await world.brief())["events"]) == 1
+
+
+async def test_repeat_raises_the_original_and_progress_links_back(world):
+    world.items = {"a.test": [("1", "one")]}
+    [first] = (await world.brief(grouped(event("事件甲", 0, importance="low"))))["events"]
+
+    world.items = {"b.test": [("2", "same story"), ("3", "next step"), ("4", "noise")]}
+    topic = await world.brief(
+        grouped(event("甲又报", 0), event("甲的后续", 1, keep=False), event("杂讯", 2, keep=False)),
+        related((0, "repeat", first["id"], "high"), (1, "progress", first["id"]), (2, "new")),
+    )
+    raised, follow_up = topic["events"]
+    assert (raised["id"], raised["importance"], raised["importance_was"]) == (
+        first["id"], "high", "low",
+    )
+    assert raised["sources"] == ["a.test", "b.test"]
+    assert (follow_up["title"], follow_up["is_follow_up"]) == ("甲的后续", True)
+    [full] = world.store.pick([follow_up["id"]], datetime.now(UTC))
+    assert [h["title"] for h in full["history"]] == ["事件甲"]
+
+    # A later, weaker repeat never lowers importance, and a reported event stays reported.
+    world.store.pick([first["id"]], datetime.now(UTC))
+    world.items = {"b.test": [("5", "again")]}
+    topic = await world.brief(
+        grouped(event("甲再报", 0)), related((0, "repeat", first["id"], "low"))
+    )
+    assert topic["events"] == []
+    [found], total = world.store.search(["事件甲", "again"], ["f1"], None, 10)
+    assert (found["importance"], total) == ("high", 1)
+
+
+async def test_window_hides_old_events_but_counts_them(world):
+    world.items = {"a.test": [("1", "one")]}
+    await world.brief(grouped(event("事件甲", 0)))
+    world.age("events", "updated_at", 72)
+    topic = await world.brief()
+    assert (topic["events"], topic["older_unreported"]) == ([], 1)
+    assert len((await world.brief(since=timedelta(days=7)))["events"]) == 1
+
+
+async def test_fetch_digests_only_overdue_topics(world):
+    world.items = {"a.test": [("1", "one")]}
+    assert await world.fetch()  # would fail on any LLM call: no reply is queued
+    world.age("articles", "first_seen", 25)
+    assert await world.fetch(grouped(event("事件甲", 0)))
+    assert [e["title"] for e in (await world.brief())["events"]] == ["事件甲"]
+    world.items = {}
+    assert not await world.fetch()  # every feed down is a failure
+
+
+async def test_invalid_reply_is_retried_then_left_pending(world):
+    world.items = {"a.test": [("1", "one")]}
+    bad = grouped(event("事件错", 7))
+    topic = await world.brief(bad, bad)
+    assert "Grouping" in topic["error"]
+    assert "缺 [0]" in world.prompts[1]
+    topic = await world.brief(bad, grouped(event("事件对", 0)))
+    assert (topic["error"], [e["title"] for e in topic["events"]]) == (None, ["事件对"])
+
+
+async def test_try_shows_kept_and_dropped_without_storing(world):
+    world.items = {"paused.test": [("1", "one"), ("2", "two")]}
+    world.replies = [grouped(event("事件留", 0), event("事件丢", 1, keep=False))]
+    result = await cli.cmd_try(world.settings, world.topics[1])
+    assert [e["title"] for e in result["kept"]] == ["事件留"]
+    assert [e["title"] for e in result["dropped"]] == ["事件丢"]
+    assert result["feeds"][0]["entries"] == 2
+    assert world.store.pending("paused") == []
+
+
+def test_only_one_digest_runs_at_a_time(tmp_path, monkeypatch):
+    monkeypatch.setattr("newsdesk.store._LOCK_TIMEOUT", 0.1)
+    first, second = Store(tmp_path / "news.db"), Store(tmp_path / "news.db")
+    with first.digest_lock(), pytest.raises(Exception, match="locked"), second.digest_lock():
+        pass
+    with second.digest_lock():
+        pass
+    first.close()
+    second.close()

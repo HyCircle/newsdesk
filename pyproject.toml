@@ -1,7 +1,7 @@
 [project]
-name = "ai-sports-news"
-version = "0.3.0"
-description = "Topic-based news collector: RSS to deduplicated, history-linked events as JSON for agents"
+name = "newsdesk"
+version = "0.4.0"
+description = "Topic-based news CLI for agents: RSS to deduplicated, history-linked events as JSON"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -20,14 +20,14 @@ dev = [
 ]
 
 [project.scripts]
-spnews = "spnews.cli:main"
+newsdesk = "newsdesk.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/spnews"]
+packages = ["src/newsdesk"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

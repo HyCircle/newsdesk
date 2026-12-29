@@ -11,7 +11,7 @@ from typing import Any, TypeVar
 import httpx
 from pydantic import BaseModel
 
-logger = logging.getLogger("spnews.llm")
+logger = logging.getLogger("newsdesk.llm")
 
 T = TypeVar("T", bound=BaseModel)
 

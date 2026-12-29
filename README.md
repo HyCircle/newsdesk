@@ -1,49 +1,70 @@
-# spnews
+# newsdesk
 
-按主题收集新闻，整理成去重、可追溯前情的事件，以 JSON 交给 agent 汇报。
+给 agent 用的新闻工具：按主题收集新闻，整理成去重、能追溯前情的事件，以 JSON 输出。
+
+你对自己的 agent 说想关注什么，它用 newsdesk 建主题、收集、挑选，再按你要的频率和风格汇报。
 
 ```text
-RSS → 去重（SQLite）→ LLM 合并与筛选 → LLM 判断前情 → data/events/YYYY-MM-DD.json
+fetch（定时）   RSS → 去重 → 存下文章
+brief           补抓 → LLM 合并与筛选 → LLM 对照历史 → 列出没报过的事件
+pick            取选中事件的链接和前情，标记为已报
 ```
 
-## 使用
+## 安装（写给 agent）
 
-```bash
-uv sync
-cp .env.example .env     # 填入 DEEPSEEK_API_KEY
-uv run spnews fetch      # 只收集新文章；有的源只保留最近 10 条，宜每几小时跑一次
-uv run spnews run        # 收集，并把当天事件写成 JSON
-```
+把这一节交给 agent，它可以照着装完。需要 Python 3.12 以上。
 
-`run` 可以一天跑多次：每次只处理新文章，当天文件包含当天全部事件。有主题失败时退出码为 1，该主题的文章留到下次处理。
+1. **选数据目录**：放主题、秘钥和数据库。默认 `~/.newsdesk`。在容器里要选会保留的目录，并让 `NEWSDESK_HOME` 指向它，定时任务的环境也要有这个变量。
+2. **安装程序**：
+   ```bash
+   uv tool install git+https://github.com/HyCircle/newsdesk
+   ```
+   没有 uv 时用虚拟环境，同样放在会保留的目录，再把命令链接到 PATH 里：
+   ```bash
+   python3 -m venv <目录>/newsdesk-venv
+   <目录>/newsdesk-venv/bin/pip install git+https://github.com/HyCircle/newsdesk
+   ln -s <目录>/newsdesk-venv/bin/newsdesk <PATH 里的目录>/newsdesk
+   ```
+3. **配置 LLM**：任何 OpenAI 兼容接口都行，默认 DeepSeek。把 `DEEPSEEK_API_KEY=…` 写进数据目录的 `.env`；秘钥由用户提供，或经用户同意从现有环境里复制，不要显示出来。只放在环境变量里不够：有的 harness 运行定时任务时会去掉秘钥。换其他服务时写 `LLM_BASE_URL`、`LLM_MODEL` 和 `LLM_API_KEY`，见 [.env.example](.env.example)。
+4. **安装 Skill**：`newsdesk skill <你的 skills 目录>`，写出 `<skills 目录>/newsdesk/SKILL.md`。
+5. **建第一个主题**：读刚装好的 Skill，和用户商量后写 `topics.toml`。可以参考 [topics.example.toml](topics.example.toml)。
+6. **建定时任务**：每 2 小时运行 `newsdesk fetch`；播报任务按用户要求建。没有定时功能的 agent 用系统的 cron、launchd 或任务计划。
+7. **检查**：运行 `newsdesk brief`，确认有事件、没有 `error`；再让收集任务实际触发一次，确认退出码是 0。
 
-## 主题
+更新：重新运行第 2 步（uv 加 `--force`，pip 加 `--force-reinstall`）和第 4 步。
 
-在 `topics.toml` 里增删主题。每个主题包含信源 `feeds`、用自然语言写的取舍标准 `criteria` 和每次运行的事件上限 `max_events`。
+## 命令
 
-## 输出
+命令说明、主题格式和播报做法都在 [SKILL.md](src/newsdesk/SKILL.md)。`newsdesk <命令> --help` 有全部参数。结果输出到 stdout，日志输出到 stderr。
+
+`brief` 的输出：
 
 ```jsonc
 {
-  "date": "2026-12-28",
-  "generated_at": "…",            // 判断数据是否过期
+  "generated_at": "…",
   "topics": [{
     "key": "f1", "name": "F1",
-    "error": null,                // 该主题本次失败的原因
-    "failed_feeds": [],           // 本次没抓到的源
+    "error": null,               // 整理失败的原因；文章留到下次
+    "failed_feeds": [],
+    "older_unreported": 3,       // 时间范围之外还没报过的
     "events": [{
-      "id": 1, "title": "…", "facts": "…",
-      "importance": "high|medium|low",
-      "history": [{"id": 0, "date": "…", "title": "…", "facts": "…"}],  // 前情，新到旧
-      "links": [{"source": "…", "title": "…", "url": "…", "published_at": "…"}]
+      "id": 12, "title": "…", "facts": "…",
+      "importance": "high",
+      "importance_was": "low",   // 只在后来升高时出现
+      "sources": ["BBC Sport", "The Race"],
+      "first_published": "…", "updated_at": "…",
+      "is_follow_up": true
     }]
   }]
 }
 ```
 
+`pick` 和 `search` 的事件另有 `topic`、`last_reported_at`、`history`（前情，新到旧）和 `links`。
+
 ## 开发
 
 ```bash
+uv sync
 uv run pytest
 uv run ruff check src tests
 ```
