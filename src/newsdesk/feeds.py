@@ -71,6 +71,7 @@ def parse_feed(
         rows.append(
             {
                 "url": url,
+                "feed": feed_url,
                 "source": publisher or feed_title,
                 "title": title,
                 "summary": _clean(entry.get("summary", ""))[:SUMMARY_CHARS],

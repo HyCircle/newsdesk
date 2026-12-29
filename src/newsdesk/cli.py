@@ -124,6 +124,14 @@ async def cmd_try(settings: Settings, topic: Topic) -> dict[str, Any]:
         finally:
             await llm.aclose()
 
+    kept = {a for e in grouped if e.keep for a in e.articles}
+    for report in reports:
+        if "error" not in report:
+            own = [i for i, a in enumerate(articles) if a["feed"] == report["url"]]
+            report["recent"] = len(own)
+            report["kept"] = len(kept.intersection(own))
+            report["without_summary"] = sum(not articles[i]["summary"] for i in own)
+
     def show(keep: bool) -> list[dict[str, Any]]:
         return [
             {

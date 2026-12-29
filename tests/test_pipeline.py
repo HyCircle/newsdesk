@@ -246,7 +246,8 @@ async def test_try_shows_kept_and_dropped_without_storing(world):
     result = await cli.cmd_try(world.settings, world.topics[1])
     assert [e["title"] for e in result["kept"]] == ["事件留"]
     assert [e["title"] for e in result["dropped"]] == ["事件丢"]
-    assert result["feeds"][0]["entries"] == 2
+    [feed] = result["feeds"]
+    assert (feed["recent"], feed["kept"], feed["without_summary"]) == (2, 1, 2)
     assert world.store.pending("paused") == []
 
 

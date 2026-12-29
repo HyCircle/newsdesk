@@ -53,13 +53,64 @@ feeds = ["https://www.autosport.com/rss/f1/news/"]
 **新建**：
 1. 先看现有主题能不能覆盖。会互相报道同一件事的领域放在同一个主题，否则会重复。
 2. 问清用户想看什么、不想看什么，分别写进 `keep` 和 `drop`，两项都必填。
-3. 找 3–8 个信源。优先专业媒体和官方博客的 RSS。细分方向可以用 Google News 搜索，把关键词做 URL 编码：`https://news.google.com/rss/search?q=关键词+when:2d&hl=en-US&gl=US&ceid=US:en`，中文用 `hl=zh-CN&gl=CN&ceid=CN:zh-Hans`。它覆盖广，但噪声大。
-4. 以 `enabled = false` 写进文件，运行 `try`。`feeds` 里有 `error` 的换掉；`span_hours` 是该源保留的时间跨度，小于 6 小时的可能漏新闻。
+3. 按下面的「选信源」找 8–15 个候选，全部写进 `feeds`，主题先设 `enabled = false`。
+4. 运行 `try`，按每个源的表现删到合适的数量。
 5. 给用户看几条会留下的和会丢掉的，按意见改到满意。用户同意后改成 `enabled = true`。
+
+**换源**：用户说漏了某类新闻，或某个源总是噪声、连续失败时，按「选信源」加候选或替换，再运行 `try`。
 
 **调整**：用户说"这类少来""多看点那类"时，直接改写 `keep` 或 `drop`，运行 `try` 确认，再告诉用户改了哪句。`try` 不对照历史：`dropped` 里如果有已有事件的新进展，正式整理时仍会保留。改写整段，让它保持简短、不矛盾，不要一条条往后加。
 
 **暂停**：`enabled = false`。**删除**：先征得用户同意，再从文件里去掉；旧事件仍能用 `search` 查到。
+
+## 选信源
+
+目标是几个互补的源，合起来不漏大事，又不带进太多噪声。新加的源能带来别处没有、用户又想看的新闻才留；只是重复别人就不加。
+
+**数量**，一般 5 个左右：
+
+| 主题 | 数量 | 搭配 |
+|---|---|---|
+| 单一领域，如 F1 | 4–6 | 3–4 家专业媒体，加 1–2 个官方来源 |
+| 宽领域，如 AI 与科技 | 6–10 | 3–4 家媒体，加几家主要公司或项目的官方博客 |
+| 很细的方向，如某个开源项目 | 2–4 | 官方发布页、一两个相关博客，不够再加一个 Google News 搜索 |
+
+除了很细的方向，至少要有 3 家会报同类新闻的媒体，否则容易漏，也看不出热度（`sources` 的多少）。整理的时间和花费取决于文章总数，不是源的个数：少发的官方博客几乎没有负担，每天几十篇的综合站要慎选。
+
+**搭配**：
+- 一手来源：官方博客、机构公告、项目的发布页。发得少，但最准。
+- 专业媒体：有自己的记者，这是主力。
+- 用户要看中文视角或某个地区的消息时，加当地媒体。
+- 细分方向没有专门的源时，才加一个 Google News 搜索。
+
+**去哪里找候选**，按顺序：
+1. 问用户平时看哪些网站，再想想这个领域公认的媒体和官方来源。
+2. 找网站自己的 RSS：看网页源码里的 `<link rel="alternate" type="application/rss+xml">`，或试 `/feed/`、`/rss.xml`。优先用只含该领域的分类源，不用全站源。GitHub 项目用 `https://github.com/<用户>/<仓库>/releases.atom`。
+3. Kagi 的分类目录，按主题收录，如 `Formula 1`、`AI`、`Linux & OSS`。文件很大，只取需要的分类：
+   ```bash
+   curl -sL https://raw.githubusercontent.com/kagisearch/kite-public/main/kite_feeds.json |
+     python3 -c 'import json,sys; d=json.load(sys.stdin); print(*d.get(sys.argv[1],{}).get("feeds") or d, sep="\n")' "Formula 1"
+   ```
+   分类名不对时会列出全部分类。
+4. Feedly 搜索，用英文大类词，看 `subscribers`（订阅数）、`velocity`（每周条数）和 `lastUpdated`：`https://cloud.feedly.com/v3/search/feeds?query=formula%201&count=10`。`feedId` 去掉开头的 `feed/` 就是地址。
+5. Google News 搜索，关键词要做 URL 编码：`https://news.google.com/rss/search?q=关键词+when:2d&hl=en-US&gl=US&ceid=US:en`，中文用 `hl=zh-CN&gl=CN&ceid=CN:zh-Hans`。覆盖广、噪声大，关键词要具体。
+
+目录里有不少失效和低质的源，只当候选，都要经过 `try`。
+
+**看 `try` 的结果取舍**，每个源有这些数：
+
+| 字段 | 怎么看 |
+|---|---|
+| `error` | 抓不到，或不是 RSS：换掉 |
+| `recent`、`kept` | 近 48 小时的条数，和其中留下的条数。条数多却几乎不留的，是噪声，删掉 |
+| `without_summary` | 没有摘要的条数。大多没有摘要时，事实只能照抄标题，有替代就换 |
+| `span_hours` | 源里保留的时间跨度。小于 6 小时可能漏新闻，换成更窄的分类源。`null` 是没有日期，新旧分不清，有替代就换 |
+
+`recent` 是 0 不一定差：官方来源本来就发得少，确认它最近几周更新过就可以留。只看两天有偶然性，拿不准的先留着，过一周再看。
+
+避开：只转载或洗稿的聚合站，标题党和传闻站，评论订阅（`/comments/feed/`），以及 Medium 标签、Hacker News 最新帖这类不经筛选的源。
+
+最后告诉用户选了哪几个、各自负责什么。
 
 ## 定时任务
 
