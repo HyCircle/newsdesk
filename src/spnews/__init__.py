@@ -1,1 +1,1 @@
-"""ai-sports-news v2 package."""
+"""Topic-based news events for agents."""

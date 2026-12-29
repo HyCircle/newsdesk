@@ -14,7 +14,7 @@ wheels/
 
 # Local config & secrets
 .env
-*.db
+data/
 
 # Workflow local artifacts (not tracked in git)
 .workflow/

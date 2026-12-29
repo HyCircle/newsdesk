@@ -4,29 +4,24 @@
 
 ## 项目定位与技术栈
 
-公开体育新闻日报自动化系统（托管于 `https://sports.yhao.dev`）：
-- **Python 3.12 + uv**（单一工具链，无 Node 构建依赖）
-- **PostgreSQL 18 + pgvector**（独立库 `spnews`，Mac Mini 常驻）
-- **采集与正文**：`httpx` (async) + `feedparser` + `trafilatura`（按需抽取入选文章正文）
-- **向量化与记忆**：OpenRouter `qwen/qwen3-embedding-8b`（MRL 1024 维 + L2 归一化）
-- **聚类与撰写**：OpenAI-compatible 在线模型（默认 DeepSeek `deepseek-flash`，可切换 OpenRouter 模型做对比）
-- **站点与发布**：Jinja2 + 原生 CSS/JS 静态构建至 `dist/`（含 `rss.xml` 与 `data/*.json`），经 Cloudflare Pages 发布
+按主题收集新闻，整理成事件 JSON，供用户自己的 agent（Mac mini 上 Docker 里的 Hermes）汇报：
+- **Python 3.12 + uv**，`httpx` + `feedparser` 抓取 RSS
+- **SQLite** 单文件（`data/news.db`）：文章只为去重，保留 30 天；事件长期保留，供前情追溯
+- **LLM**：OpenAI 兼容接口，默认 DeepSeek `deepseek-flash`（思考模式），每个主题每次运行两次调用
+- 主题、信源和取舍标准都在 `topics.toml`；用法与输出格式见 `README.md`
 
 ## 常用命令
 
 ```bash
-uv sync                          # 同步依赖
-uv run pytest                    # 运行确定性单元测试
-uv run ruff check src tests      # 代码检查
-uv run spnews init-db            # 初始化 PG 表与扩展
-uv run spnews run                # 全流程：抓取 → 向量化 → 聚类撰写 → 构建站点
-uv run spnews generate --dry-run # 仅跑生成不改 DB 状态（支持 A/B 对比模型）
-uv run spnews build              # 从 DB 重建 dist/ 静态站与 rss.xml
-uv run spnews status             # 查看数据库与近期运行指标
+uv sync
+uv run pytest
+uv run ruff check src tests
+uv run spnews fetch   # 只收集新文章
+uv run spnews run     # 收集并输出当天事件 JSON
 ```
 
 ## 协作与安全约定
 
 - 秘钥与连接串仅存 `.env`，绝不写入代码或提交。
-- 确定性逻辑（URL 规范化、噪音过滤、凝聚微聚类、Schema 校验、静态站与 RSS 生成）必须配不依赖外部 API 的单元测试。
+- 确定性逻辑（URL 规范化、RSS 解析、去重、前情链、LLM 输出校验）必须配不依赖外部 API 的单元测试。
 - 架构与模块边界见 `.workflow/architecture.md`。

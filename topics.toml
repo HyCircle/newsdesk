@@ -1,0 +1,36 @@
+# 每个 [[topic]] 是一类新闻：feeds 是信源，criteria 用自然语言告诉模型什么值得留、什么该丢。
+
+[[topic]]
+key = "f1"
+name = "F1"
+max_events = 8
+criteria = """
+留：比赛与排位结果、车手和车队人事、合同、技术与规则变化、处罚与裁决、车队经营和引擎供应的实质进展。
+丢：预测、榜单、测验、历史回顾、年终盘点、无新信息的评论和猜测。
+"""
+feeds = [
+    "https://www.the-race.com/category/formula-1/feed/",
+    "https://feeds.bbci.co.uk/sport/formula1/rss.xml",
+    "https://www.skysports.com/rss/12433",
+    "https://www.autosport.com/rss/f1/news/",
+]
+
+[[topic]]
+key = "ai-tech"
+name = "AI 与科技"
+max_events = 12
+criteria = """
+留：模型与产品发布、重要研究结果、开源项目、芯片与算力、公司重大动作（融资、收购、人事、诉讼）、监管与安全事件、影响开发者的平台变化。AI 相关优先。
+丢：购物推荐与折扣、产品评测和使用技巧、影视游戏娱乐、与科技无关的社会新闻、公司宣传性客户案例、个人小项目、访谈和无新信息的评论。
+"""
+feeds = [
+    "https://openai.com/news/rss.xml",
+    "https://blog.google/technology/ai/rss/",
+    "https://huggingface.co/blog/feed.xml",
+    "https://the-decoder.com/feed/",
+    "https://simonwillison.net/atom/everything/",
+    "https://www.theverge.com/rss/index.xml",
+    "https://feeds.arstechnica.com/arstechnica/index",
+    "https://www.technologyreview.com/feed/",
+    "https://hnrss.org/frontpage?points=300&description=0",
+]
