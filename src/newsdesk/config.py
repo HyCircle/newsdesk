@@ -21,7 +21,8 @@ class Topic(BaseModel):
     key: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
     name: str
     enabled: bool
-    criteria: str = Field(min_length=2)
+    keep: str = Field(min_length=2)
+    drop: str = Field(min_length=2)
     feeds: list[HttpUrl] = Field(min_length=1)
 
 

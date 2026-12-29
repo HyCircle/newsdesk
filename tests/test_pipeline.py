@@ -29,13 +29,15 @@ TOPICS = """
 key = "f1"
 name = "F1"
 enabled = true
-criteria = "留重要的"
+keep = "重要的"
+drop = "预测"
 feeds = ["https://a.test/rss", "https://b.test/rss"]
 [[topic]]
 key = "paused"
 name = "暂停的"
 enabled = false
-criteria = "留重要的"
+keep = "重要的"
+drop = "预测"
 feeds = ["https://paused.test/rss"]
 """
 
