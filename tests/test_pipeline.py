@@ -130,7 +130,7 @@ def test_canonicalize_url():
 def test_parse_feed_keeps_only_recent_valid_articles():
     rows, stats = parse_feed(RSS, "https://example.com/rss", datetime(2026, 12, 27, tzinfo=UTC))
     assert [(r["url"], r["title"], r["summary"], r["source"]) for r in rows] == [
-        ("https://example.com/a?id=1", "Boss & team split", "He left .", "Example"),
+        ("https://example.com/a?id=1", "Boss & team split", "He left .", "example.com"),
         ("https://news.google.com/rss/articles/X", "Via aggregator", "", "BBC"),
     ]
     assert stats == {"entries": 5, "span_hours": 672.0}

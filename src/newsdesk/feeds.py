@@ -38,6 +38,15 @@ def canonicalize_url(raw: str) -> str | None:
     return urlunsplit((parts.scheme, netloc, parts.path, urlencode(query), ""))
 
 
+def _site(url: str) -> str:
+    """The publisher as its domain: feed titles are often just "Tech" or differ between sections."""
+    parts = urlsplit(url)
+    host = parts.netloc.removeprefix("www.")
+    if host == "github.com":  # the repository is the publisher
+        return "/".join([host, *parts.path.split("/")[1:3]])
+    return host
+
+
 def _clean(raw: str) -> str:
     return " ".join(html.unescape(_TAG_RE.sub(" ", raw or "")).split())
 
@@ -57,7 +66,6 @@ def parse_feed(
     feed = feedparser.parse(content)
     if not feed.version:
         raise ValueError("返回的内容不是 RSS 或 Atom")
-    feed_title = _clean(feed.feed.get("title", "")) or feed_url
     rows = []
     for entry in feed.entries:
         url, title = canonicalize_url(entry.get("link", "")), _clean(entry.get("title", ""))
@@ -72,7 +80,7 @@ def parse_feed(
             {
                 "url": url,
                 "feed": feed_url,
-                "source": publisher or feed_title,
+                "source": publisher or _site(url),
                 "title": title,
                 "summary": _clean(entry.get("summary", ""))[:SUMMARY_CHARS],
                 "published_at": published.isoformat(timespec="seconds") if published else None,

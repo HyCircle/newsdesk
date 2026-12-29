@@ -27,9 +27,10 @@ pick            取选中事件的链接和前情，标记为已报
    ```
 3. **配置 LLM**：任何 OpenAI 兼容接口都行，默认 DeepSeek。把 `DEEPSEEK_API_KEY=…` 写进数据目录的 `.env`；秘钥由用户提供，或经用户同意从现有环境里复制，不要显示出来。只放在环境变量里不够：有的 harness 运行定时任务时会去掉秘钥。换其他服务时写 `LLM_BASE_URL`、`LLM_MODEL` 和 `LLM_API_KEY`，见 [.env.example](.env.example)。
 4. **安装 Skill**：`newsdesk skill <你的 skills 目录>`，写出 `<skills 目录>/newsdesk/SKILL.md`。
-5. **建第一个主题**：读刚装好的 Skill，和用户商量后写 `topics.toml`。可以参考 [topics.example.toml](topics.example.toml)。
-6. **建定时任务**：每 2 小时运行 `newsdesk fetch`；播报任务按用户要求建。没有定时功能的 agent 用系统的 cron、launchd 或任务计划。
-7. **检查**：运行 `newsdesk brief`，确认有事件、没有 `error`；再让收集任务实际触发一次，确认退出码是 0。
+5. **和用户定主题**：读刚装好的 Skill，按「新建」一节做，写法参考 [topics.example.toml](topics.example.toml)。用户要确认两次：先确认分几个主题、各自看什么和不看什么，再看过试跑的实例后确认启用。
+6. **试播一次**：问清播报的时间、条数和风格，按 Skill「汇报新闻」写出一条真实的播报给用户看，改到用户确认。`brief` 里有 `error` 时先解决。
+7. **建定时任务**：每 2 小时运行 `newsdesk fetch`；播报任务按刚确认的时间和样式建。没有定时功能的 agent 用系统的 cron、launchd 或任务计划。让收集任务实际触发一次，确认退出码是 0。
+8. **告诉用户结果**：有哪些主题和信源、什么时候播报，以及想调整时直接说就行。
 
 更新：重新运行第 2 步（uv 加 `--force`，pip 加 `--force-reinstall`）和第 4 步。
 
@@ -51,7 +52,7 @@ pick            取选中事件的链接和前情，标记为已报
       "id": 12, "title": "…", "facts": "…",
       "importance": "high",
       "importance_was": "low",   // 只在后来升高时出现
-      "sources": ["BBC Sport", "The Race"],
+      "sources": ["bbc.co.uk", "the-race.com"],
       "first_published": "…", "updated_at": "…",
       "is_follow_up": true
     }]
