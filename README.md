@@ -6,7 +6,7 @@
 
 ```text
 fetch（定时）   RSS → 去重 → 存下文章
-brief           补抓 → LLM 合并与筛选 → LLM 对照历史 → 列出没报过的事件
+brief           补抓 RSS，加上 Hacker News 和 Reddit → LLM 合并与筛选 → LLM 对照历史 → 列出没报过的事件
 pick            取选中事件的链接和前情，标记为已报
 ```
 
@@ -26,6 +26,7 @@ pick            取选中事件的链接和前情，标记为已报
    ln -s <目录>/newsdesk-venv/bin/newsdesk <PATH 里的目录>/newsdesk
    ```
 3. **配置 LLM**：任何 OpenAI 兼容接口都行，默认 DeepSeek。把 `DEEPSEEK_API_KEY=…` 写进数据目录的 `.env`；秘钥由用户提供，或经用户同意从现有环境里复制，不要显示出来。只放在环境变量里不够：有的 harness 运行定时任务时会去掉秘钥。换其他服务时写 `LLM_BASE_URL`、`LLM_MODEL` 和 `LLM_API_KEY`，见 [.env.example](.env.example)。
+   要用 Reddit 源时，另装 [donsetch](https://github.com/dondai44423/donsetch)（没有它，RSS 和 Hacker News 照常可用）。定时任务的 PATH 里没有它时，在 `.env` 写 `DONSETCH_PATH=完整路径`。
 4. **安装 Skill**：`newsdesk skill <你的 skills 目录>`，写出 `<skills 目录>/newsdesk/SKILL.md`。
 5. **和用户定主题**：读刚装好的 Skill，按「新建」一节做，写法参考 [topics.example.toml](topics.example.toml)。用户要确认两次：先确认分几个主题、各自看什么和不看什么，再看过试跑的实例后确认启用。
 6. **试播一次**：问清播报的时间、条数和风格，按 Skill「汇报新闻」写出一条真实的播报给用户看，改到用户确认。`brief` 里有 `error` 时先解决。
@@ -46,7 +47,7 @@ pick            取选中事件的链接和前情，标记为已报
   "topics": [{
     "key": "f1", "name": "F1",
     "error": null,               // 整理失败的原因；文章留到下次
-    "failed_feeds": [],
+    "failed_sources": [],
     "older_unreported": 3,       // 时间范围之外还没报过的
     "events": [{
       "id": 12, "title": "…", "facts": "…",

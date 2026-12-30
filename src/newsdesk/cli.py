@@ -15,8 +15,8 @@ from typing import Any
 
 from .config import Settings, Topic, data_dir, load_topics
 from .digest import digest_topic, group_articles
-from .feeds import fetch_topics
 from .llm import ChatClient
+from .sources import fetch_topics
 from .store import Store, iso
 
 logger = logging.getLogger("newsdesk")
@@ -36,15 +36,15 @@ def _client(settings: Settings) -> ChatClient:
 
 
 async def _collect(
-    settings: Settings, store: Store, topics: list[Topic]
+    settings: Settings, store: Store, topics: list[Topic], rss_only: bool = False
 ) -> dict[str, list[dict[str, Any]]]:
-    """Store new articles; returns the failed feeds of each topic."""
+    """Store new articles; returns the failed sources of each topic."""
     failed = {}
-    for key, (rows, reports) in (await fetch_topics(topics, settings.fetch_hours)).items():
+    for key, (rows, reports) in (await fetch_topics(topics, settings, rss_only)).items():
         new = store.add_articles(key, rows, datetime.now(UTC))
         failed[key] = [r for r in reports if "error" in r]
         logger.info(
-            "[%s] %d recent articles, %d new, %d/%d feeds failed",
+            "[%s] %d recent articles, %d new, %d/%d sources failed",
             key, len(rows), new, len(failed[key]), len(reports),
         )
     store.prune_articles(datetime.now(UTC) - timedelta(days=settings.article_retention_days))
@@ -76,11 +76,12 @@ async def _digest(settings: Settings, store: Store, topics: list[Topic]) -> dict
 
 async def cmd_fetch(settings: Settings, store: Store, topics: list[Topic]) -> bool:
     settings.resolved_llm_api_key()  # needed only when articles wait too long; fail on day one
-    failed = await _collect(settings, store, topics)
+    # Feeds drop old entries within hours; Hacker News and Reddit can wait for the next brief.
+    failed = await _collect(settings, store, topics, rss_only=True)
     overdue = iso(datetime.now(UTC) - timedelta(hours=settings.auto_digest_hours))
     waiting = [t for t in topics if any(a["first_seen"] < overdue for a in store.pending(t.key))]
     errors = await _digest(settings, store, waiting)
-    all_failed = [t.key for t in topics if len(failed[t.key]) == len(t.feeds)]
+    all_failed = [t.key for t in topics if t.feeds and len(failed[t.key]) == len(t.feeds)]
     if all_failed:
         logger.error("every feed failed for %s", all_failed)
     return not errors and not all_failed
@@ -100,7 +101,7 @@ async def cmd_brief(
                 "key": t.key,
                 "name": t.name,
                 "error": errors.get(t.key),
-                "failed_feeds": failed[t.key],
+                "failed_sources": failed[t.key],
                 "older_unreported": older,
                 "events": events,
             }
@@ -114,7 +115,7 @@ async def cmd_brief(
 
 async def cmd_try(settings: Settings, topic: Topic) -> dict[str, Any]:
     now = datetime.now(UTC)
-    [(rows, reports)] = (await fetch_topics([topic], settings.fetch_hours)).values()
+    [(rows, reports)] = (await fetch_topics([topic], settings)).values()
     articles = [{**r, "first_seen": iso(now)} for r in {r["url"]: r for r in rows}.values()]
     grouped = []
     if articles:
@@ -127,7 +128,7 @@ async def cmd_try(settings: Settings, topic: Topic) -> dict[str, Any]:
     kept = {a for e in grouped if e.keep for a in e.articles}
     for report in reports:
         if "error" not in report:
-            own = [i for i, a in enumerate(articles) if a["feed"] == report["url"]]
+            own = [i for i, a in enumerate(articles) if a["feed"] == report["source"]]
             report["recent"] = len(own)
             report["kept"] = len(kept.intersection(own))
             report["without_summary"] = sum(not articles[i]["summary"] for i in own)
@@ -148,7 +149,7 @@ async def cmd_try(settings: Settings, topic: Topic) -> dict[str, Any]:
         "topic": topic.key,
         "enabled": topic.enabled,
         "hours": settings.fetch_hours,
-        "feeds": reports,
+        "sources": reports,
         "kept": show(True),
         "dropped": show(False),
     }
@@ -177,7 +178,7 @@ def _parser() -> argparse.ArgumentParser:
         epilog="数据目录：环境变量 NEWSDESK_HOME，默认 ~/.newsdesk（topics.toml、.env、news.db）",
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("fetch", help="只抓取新文章；由定时任务每 2 小时运行")
+    sub.add_parser("fetch", help="只抓取 RSS 新文章；由定时任务每 2 小时运行")
     brief = sub.add_parser("brief", help="补抓、整理，列出还没报过的事件")
     brief.add_argument("--since", type=_span, default=_span("48h"), help="默认 48h；如 7d")
     pick = sub.add_parser("pick", help="返回选中事件的链接和前情，并标记为已报")

@@ -14,6 +14,20 @@ def data_dir() -> Path:
     return Path(os.environ.get("NEWSDESK_HOME") or "~/.newsdesk").expanduser()
 
 
+class HackerNews(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = ""  # empty: the whole site
+    min_points: int = Field(ge=1)
+
+
+class Reddit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sub: str = Field(pattern=r"^\w+$")
+    min_score: int = Field(ge=1)
+
+
 class Topic(BaseModel):
     # A misspelled field must fail loudly: agents edit this file by hand.
     model_config = ConfigDict(extra="forbid")
@@ -23,7 +37,15 @@ class Topic(BaseModel):
     enabled: bool
     keep: str = Field(min_length=2)
     drop: str = Field(min_length=2)
-    feeds: list[HttpUrl] = Field(min_length=1)
+    feeds: list[HttpUrl] = []
+    hackernews: list[HackerNews] = []
+    reddit: list[Reddit] = []
+
+    @model_validator(mode="after")
+    def _has_source(self) -> Topic:
+        if not (self.feeds or self.hackernews or self.reddit):
+            raise ValueError("feeds、hackernews、reddit 至少要有一项")
+        return self
 
 
 class TopicsFile(BaseModel):
@@ -57,6 +79,8 @@ class Settings(BaseSettings):
     llm_model: str = "deepseek-flash"
     llm_api_key: str | None = None
     deepseek_api_key: str | None = None
+
+    donsetch_path: str = "donsetch"
 
     fetch_hours: int = 48
     history_days: int = 14

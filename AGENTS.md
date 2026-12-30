@@ -5,7 +5,7 @@
 ## 项目定位与技术栈
 
 给 agent 用的新闻 CLI：按主题收集新闻，整理成事件 JSON，由用户自己的 agent（首先是 Docker 里的 Hermes）挑选和汇报：
-- **Python 3.12+ + uv**，`httpx` + `feedparser` 抓取 RSS
+- **Python 3.12+ + uv**，`httpx` + `feedparser` 抓取 RSS 和 Hacker News；Reddit 靠外部命令 `donsetch`（可选）
 - **SQLite** 单文件：文章保留 30 天，事件长期保留，供前情追溯
 - **LLM**：OpenAI 兼容接口，默认 DeepSeek `deepseek-flash`（思考模式）
 - 主题、秘钥和数据库在数据目录（`NEWSDESK_HOME`，默认 `~/.newsdesk`），不在仓库里
